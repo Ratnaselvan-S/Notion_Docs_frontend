@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+.editor {
+  caret-color: black;
+  position: relative;
+}
+
+.editor:focus {
+  outline: none;
+  /* Thicken cursor using box-shadow via pseudo-element (advanced) */
+}
