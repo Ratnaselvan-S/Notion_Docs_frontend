@@ -4,7 +4,7 @@ import createPage from "../../util/createPage";
 import usePreserveEditorFocus from "../../util/customHooks/usePreserveEditorFocus";
 import ToolBar from "../../components/toolBar/toolBar";
 import { docsSelector } from "../../util/constants/selectors";
-import { BOLD } from "../../util/constants/appConstant";
+import { BOLD, FORMAT_STYLES } from "../../util/constants/appConstant";
 
 const Docs = () => {
   const { pageId } = useParams();
@@ -14,6 +14,7 @@ const Docs = () => {
   const titleref = useRef();
 
   usePreserveEditorFocus(editorRef, docsSelector);
+  // to place the cursor at the end
   const placeCursorEnd = (el) => {
     // Range = “WHERE the cursor should be”
     // Selection = “WHAT the browser is currently showing as selected / cursor”
@@ -119,13 +120,134 @@ const Docs = () => {
     }
   };
 
+  // to walk throught the node to get all the corresponding text node
+
+  const getTextNodeInRange = (range) => {
+    const textNodes = [];
+
+    // “Check whether the node type of the selected text is a text node.
+    // If yes, return its parent node.
+    // If not, return the element itself (like the root div or span).
+    const root =
+      range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+        ? range.commonAncestorContainer.parentNode
+        : range.commonAncestorContainer;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const nodeRange = document.createRange(); //This creates an empty Range object.
+        nodeRange.selectNodeContents(node); //“Make this range cover everything inside this node”
+
+        return range.intersectsNode(node)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      },
+    });
+
+    let currentNode;
+
+    while ((currentNode = walker.nextNode())) {
+      textNodes.push(currentNode);
+    }
+
+    return textNodes;
+  };
+
+  const hasSameStyle = (el, styles) => {
+    return Object.entries(styles).every(([key, value]) => {
+      return el.styles[key] === value;
+    });
+  };
+
+  const wrapTextNode = (textNode, styles) => {
+    const parent = textNode.parentElement;
+
+    if (parent && parent.tagName === "SPAN" && hasSameStyle(parent, styles)) {
+      return;
+    }
+    const span = document.createElement("span");
+    Object.assign(span.style, styles);
+
+    parent.replaceChild(span, textNode);
+    span.appendChild(textNode);
+  };
+
+  const unWrapTextNode = (textNode) => {
+    const parent = textNode.parentElement;
+
+    if (!parent || parent.tagName !== "SPAN") return;
+
+    parent.replaceWith(...parent.childNodes);
+  };
+
+  const isFormatActiveForNode = (textNodes, format) => {
+    const { prop, values } = FORMAT_STYLES[format];
+    let el = textNodes.parentElement;
+
+    while (el) {
+      const computed = getComputedStyle(el);
+      const value = computed[prop];
+      console.log("CHECKING:", {
+        node: textNodes.nodeValue,
+        tag: el.tagName,
+        prop,
+        value,
+      });
+
+      if (values?.includes(value)) return true;
+
+      el = el.parentElement;
+    }
+    return false;
+  };
+  const isFormatActive = (TextNodes, format) => {
+    if (!TextNodes.length) return false;
+    return TextNodes.every((node) => isFormatActiveForNode(node, format));
+  };
+
+  // Apply format style
   const applyFormat = (operation) => {
     const selection = window.getSelection();
+
+    if (selection.isCollapsed) return;
+
+    const range = selection.getRangeAt(0);
+
+    const rangeClone = range.cloneRange();
+
+    const TextNodes = getTextNodeInRange(rangeClone);
+
+    const dataFormat = isFormatActive(TextNodes, BOLD);
+    console.log(dataFormat);
+
+    const styles = {
+      fontSize: "",
+      fontWeight: "",
+      fontStyle: "",
+      color: "",
+    };
+
+    switch (operation) {
+      case BOLD:
+        if (dataFormat) {
+          styles.fontWeight = "";
+
+          TextNodes.forEach((textNode) => {
+            unWrapTextNode(textNode);
+          });
+        } else {
+          styles.fontWeight = "bold";
+
+          TextNodes.forEach((textNode) => {
+            wrapTextNode(textNode, styles);
+          });
+        }
+    }
   };
 
   return (
     <>
-      <ToolBar />
+      <ToolBar applyFormat={applyFormat} />
       <div className="w-[90%] mt-4 mx-auto">
         {activePageId && (
           <h1
